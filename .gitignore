@@ -1,0 +1,15 @@
+# Dependencies (never push thousands of npm files)
+node_modules/
+
+# Secrets (never push passwords, DB URLs, or API keys)
+.env
+.env.local
+
+# Build outputs
+dist/
+build/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
