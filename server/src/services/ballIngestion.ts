@@ -5,6 +5,7 @@ import {
   type Scoreboard,
 } from "./cricketEngine.js";
 import { broadcastToMatch } from "../ws/hub.js";
+import { getLeaderboard, resolveCompletedOver } from "./predictions.js";
 
 export type ExtraType = "wide" | "no_ball" | "bye" | "leg_bye";
 
@@ -227,6 +228,18 @@ export async function ingestBall(
       innings
     );
 
+    const allBalls = [...existingBalls, insertedBall];
+    const overCompleted = insertedBall.is_legal && insertedBall.ball_in_over === 6;
+    if (overCompleted) {
+      await resolveCompletedOver(
+        client,
+        matchId,
+        innings,
+        Number(insertedBall.over),
+        allBalls
+      );
+    }
+
     await client.query("COMMIT");
     committedResult = { ball: insertedBall, scoreboard };
   } catch (err) {
@@ -245,6 +258,18 @@ export async function ingestBall(
     scoreboard: committedResult.scoreboard,
   });
 
+  if (
+    committedResult.ball.is_legal &&
+    committedResult.ball.ball_in_over === 6
+  ) {
+    try {
+      const leaderboard = await getLeaderboard(matchId);
+      broadcastToMatch(matchId, { type: "leaderboard", leaderboard });
+    } catch (err) {
+      console.error("Failed to broadcast leaderboard update:", err);
+    }
+  }
+
   return committedResult;
 }
 
@@ -253,11 +278,13 @@ export async function resetMatchBalls(matchId: string): Promise<void> {
   try {
     await client.query("BEGIN");
     await client.query(`DELETE FROM balls WHERE match_id = $1`, [matchId]);
+    await client.query(`DELETE FROM predictions WHERE match_id = $1`, [matchId]);
     await client.query(
       `UPDATE matches SET current_innings = 1, status = 'live' WHERE id = $1`,
       [matchId]
     );
     await client.query("COMMIT");
+
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -270,4 +297,5 @@ export async function resetMatchBalls(matchId: string): Promise<void> {
     matchId,
     currentInnings: 1,
   });
+  broadcastToMatch(matchId, { type: "leaderboard", leaderboard: [] });
 }
