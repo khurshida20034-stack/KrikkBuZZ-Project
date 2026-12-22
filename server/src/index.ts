@@ -3,7 +3,12 @@ import express, { type Request, type Response, type NextFunction } from "express
 import cors from "cors";
 import authRouter from "./routes/auth.js";
 import matchesRouter from "./routes/matches.js";
-
+import http from "node:http";
+import { attachWebSocketHub } from "./ws/hub.js";
+import {
+  startDemoSimulator,
+  stopDemoSimulator,
+} from "./services/ballSimulator.js";
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
 
@@ -21,6 +26,14 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Internal server error" });
 });
 
-app.listen(PORT, () => {
-  console.log(`Krikbuzz server listening on http://localhost:${PORT}`);
+const server = http.createServer(app);
+attachWebSocketHub(server);
+
+server.listen(PORT, () => {
+  console.log(`Krikbuzz server listening on http://localhost:$
+  {PORT} (WS at /ws)`);
+  startDemoSimulator();
+});
+server.on("close", () => {
+  stopDemoSimulator();
 });
