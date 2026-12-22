@@ -11,6 +11,7 @@ import {
 } from "./services/ballSimulator.js";
 import predictionsRouter from "./routes/predictions.js";
 import chatRouter from "./routes/chat.js";
+import aiRouter from "./routes/ai.js";
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
 
@@ -25,6 +26,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/matches", matchesRouter);
 app.use("/api/matches", predictionsRouter);
 app.use("/api/matches", chatRouter);
+app.use("/api/matches", aiRouter);
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error("Unhandled server error:", err);
   res.status(500).json({ error: "Internal server error" });

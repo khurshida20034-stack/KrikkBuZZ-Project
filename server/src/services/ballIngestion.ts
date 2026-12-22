@@ -6,6 +6,8 @@ import {
 } from "./cricketEngine.js";
 import { broadcastToMatch } from "../ws/hub.js";
 import { getLeaderboard, resolveCompletedOver } from "./predictions.js";
+import { enhanceBallCommentaryAsync } from "./ai.js";
+
 
 export type ExtraType = "wide" | "no_ball" | "bye" | "leg_bye";
 
@@ -257,6 +259,12 @@ export async function ingestBall(
     ball: committedResult.ball,
     scoreboard: committedResult.scoreboard,
   });
+
+  void enhanceBallCommentaryAsync(
+    matchId,
+    committedResult.ball,
+    committedResult.scoreboard
+  );
 
   if (
     committedResult.ball.is_legal &&
