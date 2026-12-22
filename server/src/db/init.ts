@@ -2,6 +2,7 @@ import "dotenv/config";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import bcrypt from "bcryptjs";
 import { pool } from "./pool.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -20,7 +21,19 @@ async function initDb() {
     ["demo", "India vs Australia - T20 Live Demo", "IND", "AUS", "live", 1]
   );
 
-  console.log("Database schema created and 'demo' match seeded.");
+  // Seed one default admin account for server-side role testing
+  const adminEmail = (process.env.ADMIN_EMAIL ?? "admin@krikbuzz.live").toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD ?? "admin123456";
+  const adminHash = await bcrypt.hash(adminPassword, 10);
+
+  await pool.query(
+    `INSERT INTO users (name, email, password_hash, role)
+     VALUES ($1, $2, $3, 'admin')
+     ON CONFLICT (email) DO NOTHING`,
+    ["Match Admin", adminEmail, adminHash]
+  );
+
+  console.log(`Database ready. Seeded 'demo' match and admin (${adminEmail}).`);
   await pool.end();
 }
 
