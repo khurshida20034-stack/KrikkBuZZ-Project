@@ -10,6 +10,7 @@ import {
   stopDemoSimulator,
 } from "./services/ballSimulator.js";
 import predictionsRouter from "./routes/predictions.js";
+import chatRouter from "./routes/chat.js";
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
 
@@ -23,6 +24,7 @@ app.get("/api/health", (_req: Request, res: Response) => {
 app.use("/api/auth", authRouter);
 app.use("/api/matches", matchesRouter);
 app.use("/api/matches", predictionsRouter);
+app.use("/api/matches", chatRouter);
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   console.error("Unhandled server error:", err);
   res.status(500).json({ error: "Internal server error" });
@@ -32,8 +34,7 @@ const server = http.createServer(app);
 attachWebSocketHub(server);
 
 server.listen(PORT, () => {
-  console.log(`Krikbuzz server listening on http://localhost:$
-  {PORT} (WS at /ws)`);
+  console.log(`Krikbuzz server listening on http://localhost:${PORT} (WS at /ws)`);
   startDemoSimulator();
 });
 server.on("close", () => {

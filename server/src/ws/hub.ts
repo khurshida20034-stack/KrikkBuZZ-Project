@@ -7,6 +7,7 @@ export type BroadcastEvent =
   | { type: "ball"; seq: number; ball: BallRecord; scoreboard?: Scoreboard }
   | { type: "commentary"; seq: number; commentary: string }
   | { type: "chat"; message: unknown }
+  | { type: "chat_deleted"; messageId: number }
   | { type: "leaderboard"; leaderboard: unknown }
   | { type: "match_reset"; matchId: string; currentInnings: number };
 
