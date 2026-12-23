@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LogIn, LogOut, Radio, Shield, Zap } from "lucide-react";
+import {
+  Activity,
+  LogIn,
+  LogOut,
+  MessageSquare,
+  Radio,
+  Shield,
+  Sparkles,
+  Target,
+  Zap,
+} from "lucide-react";
 import { AskAiPanel } from "./components/AskAiPanel";
 import { AuthModal } from "./components/AuthModal";
 import { ChatPanel } from "./components/ChatPanel";
@@ -22,6 +32,8 @@ import type {
   Prediction,
   WsServerEvent,
 } from "./types";
+
+type MobileTab = "live" | "predict" | "chat" | "ai";
 
 function sortBallsAsc(list: BallRecord[]): BallRecord[] {
   return [...list].sort((a, b) => Number(a.seq) - Number(b.seq));
@@ -47,6 +59,9 @@ export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
+  const [mobileTab, setMobileTab] = useState<MobileTab>("live");
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+
   const [matches, setMatches] = useState<MatchSummary[]>([]);
   const [selectedMatchId, setSelectedMatchId] = useState("demo");
 
@@ -64,6 +79,14 @@ export default function App() {
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
 
   const lastSeqRef = useRef(0);
+  const mobileTabRef = useRef<MobileTab>(mobileTab);
+
+  useEffect(() => {
+    mobileTabRef.current = mobileTab;
+    if (mobileTab === "chat") {
+      setUnreadChatCount(0);
+    }
+  }, [mobileTab]);
 
   // Restore saved session token on startup
   useEffect(() => {
@@ -225,11 +248,15 @@ export default function App() {
       }
 
       if (event.type === "chat") {
-        setMessages((prev) =>
-          prev.some((msg) => msg.id === event.message.id)
-            ? prev
-            : [...prev, event.message]
-        );
+        setMessages((prev) => {
+          if (prev.some((msg) => msg.id === event.message.id)) {
+            return prev;
+          }
+          if (mobileTabRef.current !== "chat") {
+            setUnreadChatCount((count) => Math.min(99, count + 1));
+          }
+          return [...prev, event.message];
+        });
         return;
       }
 
@@ -282,6 +309,7 @@ export default function App() {
     setLeaderboard([]);
     setMessages([]);
     setMyPredictions([]);
+    setUnreadChatCount(0);
     setLoadError(null);
     setSimFeedback(null);
     setLoadingMatch(true);
@@ -325,29 +353,29 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Radio className="h-5 w-5" />
+    <div className="min-h-dvh bg-slate-950 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-slate-100">
+      <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-slate-950/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 sm:h-9 sm:w-9">
+              <Radio className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div>
-              <div className="text-sm font-bold tracking-tight text-white">
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold tracking-tight text-white">
                 Krikbuzz Live
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="hidden text-[11px] text-slate-400 sm:block">
                 Real-time match centre
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {matches.length > 1 && (
               <select
                 value={selectedMatchId}
                 onChange={(e) => handleSelectMatch(e.target.value)}
-                className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 focus:border-emerald-500 focus:outline-none"
+                className="min-h-9 max-w-[125px] truncate rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:border-emerald-500 focus:outline-none sm:max-w-none sm:px-3"
                 aria-label="Select match"
               >
                 {matches.map((item) => (
@@ -363,39 +391,46 @@ export default function App() {
                 type="button"
                 disabled={simulating || !match}
                 onClick={() => void handleSimulateBall()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-300 transition hover:bg-amber-500/25 disabled:opacity-50"
+                aria-label="Bowl next ball"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 text-xs font-semibold text-amber-300 transition active:scale-95 hover:bg-amber-500/25 disabled:opacity-50 sm:px-3"
               >
                 <Zap className="h-3.5 w-3.5" />
-                {simulating ? "Bowling..." : "Bowl next ball"}
+                <span className="hidden sm:inline">
+                  {simulating ? "Bowling..." : "Bowl next ball"}
+                </span>
+                <span className="sm:hidden">{simulating ? "..." : "Bowl"}</span>
               </button>
             )}
 
             {user ? (
-              <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5">
+              <div className="flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1 sm:gap-2 sm:px-3">
                 <div className="flex items-center gap-1.5 text-xs">
                   {user.role === "admin" && (
-                    <Shield className="h-3.5 w-3.5 text-amber-400" />
+                    <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                   )}
-                  <span className="font-medium text-slate-100">{user.name}</span>
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase text-slate-400">
+                  <span className="max-w-[76px] truncate font-medium text-slate-100 sm:max-w-[140px]">
+                    {user.name}
+                  </span>
+                  <span className="hidden rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase text-slate-400 sm:inline">
                     {user.role}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="ml-1 inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                  className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-xs text-slate-400 transition hover:bg-slate-800 hover:text-white"
                   title="Sign out"
+                  aria-label="Sign out"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Sign out</span>
+                  <span className="hidden md:inline">Sign out</span>
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition active:scale-95 hover:bg-emerald-400 sm:px-3.5"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 Sign in
@@ -405,32 +440,32 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-3 pt-3 sm:px-6 sm:pt-6">
         {simFeedback && (
-          <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200 sm:mb-4">
             {simFeedback}
           </div>
         )}
 
         {loadingMatch ? (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-12 text-center text-sm text-slate-400">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center text-sm text-slate-400 sm:p-12">
             Loading live match centre...
           </div>
         ) : loadError || !match ? (
-          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-8 text-center">
+          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center sm:p-8">
             <p className="text-sm text-rose-200">
               {loadError || "Match not found."}
             </p>
             <button
               type="button"
               onClick={() => void refreshMatchSnapshot(selectedMatchId)}
-              className="mt-4 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
+              className="mt-4 min-h-10 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-700"
             >
               Retry connection
             </button>
           </div>
         ) : (
-          <div className="space-y-5">
+          <div>
             <ScoreboardBanner
               match={match}
               balls={balls}
@@ -439,45 +474,122 @@ export default function App() {
               refreshing={refreshing}
             />
 
-            <div className="grid gap-5 lg:grid-cols-12">
+            {/* Sticky mobile-only section switcher */}
+            <nav
+              aria-label="Match centre sections"
+              className="sticky top-14 z-20 -mx-3 mt-3 border-y border-slate-800/90 bg-slate-950/95 px-3 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden"
+            >
+              <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-slate-900 p-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileTab("live")}
+                  className={`flex min-h-10 items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition ${
+                    mobileTab === "live"
+                      ? "bg-slate-800 text-emerald-300 shadow-xs"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Activity className="h-3.5 w-3.5 shrink-0" />
+                  <span>Live</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileTab("predict")}
+                  className={`flex min-h-10 items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition ${
+                    mobileTab === "predict"
+                      ? "bg-slate-800 text-emerald-300 shadow-xs"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Target className="h-3.5 w-3.5 shrink-0" />
+                  <span>Predict</span>
+                  <span className="rounded bg-emerald-500/15 px-1 text-[10px] tabular-nums text-emerald-300">
+                    {nextOpenOver}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileTab("chat")}
+                  className={`flex min-h-10 items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition ${
+                    mobileTab === "chat"
+                      ? "bg-slate-800 text-emerald-300 shadow-xs"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                  <span>Chat</span>
+                  {unreadChatCount > 0 && (
+                    <span className="rounded-full bg-emerald-500 px-1.5 text-[10px] font-bold tabular-nums text-slate-950">
+                      {unreadChatCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMobileTab("ai")}
+                  className={`flex min-h-10 items-center justify-center gap-1 rounded-lg px-1.5 text-xs font-semibold transition ${
+                    mobileTab === "ai"
+                      ? "bg-slate-800 text-sky-300 shadow-xs"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>Ask AI</span>
+                </button>
+              </div>
+            </nav>
+
+            {/* Mobile shows active tab; desktop (lg+) shows full 12-col dashboard */}
+            <div className="mt-3.5 lg:mt-5 lg:grid lg:grid-cols-12 lg:gap-5">
               <div className="space-y-5 lg:col-span-7">
-                <CommentaryFeed balls={balls} />
-                <AskAiPanel matchId={selectedMatchId} />
+                <div className={mobileTab === "live" ? "block" : "hidden lg:block"}>
+                  <CommentaryFeed balls={balls} />
+                </div>
+                <div className={mobileTab === "ai" ? "block" : "hidden lg:block"}>
+                  <AskAiPanel matchId={selectedMatchId} />
+                </div>
               </div>
 
               <div className="space-y-5 lg:col-span-5">
-                <PredictionsPanel
-                  matchId={selectedMatchId}
-                  token={token}
-                  user={user}
-                  currentInnings={currentInnings}
-                  nextOpenOver={nextOpenOver}
-                  predictions={myPredictions}
-                  leaderboard={leaderboard}
-                  onPredictionCreated={(prediction) =>
-                    setMyPredictions((prev) => upsertPrediction(prev, prediction))
-                  }
-                  onRequireAuth={() => setAuthModalOpen(true)}
-                />
-                <ChatPanel
-                  matchId={selectedMatchId}
-                  token={token}
-                  user={user}
-                  messages={messages}
-                  onMessageSent={(message) =>
-                    setMessages((prev) =>
-                      prev.some((item) => item.id === message.id)
-                        ? prev
-                        : [...prev, message]
-                    )
-                  }
-                  onMessageDeleted={(messageId) =>
-                    setMessages((prev) =>
-                      prev.filter((item) => item.id !== messageId)
-                    )
-                  }
-                  onRequireAuth={() => setAuthModalOpen(true)}
-                />
+                <div className={mobileTab === "predict" ? "block" : "hidden lg:block"}>
+                  <PredictionsPanel
+                    matchId={selectedMatchId}
+                    token={token}
+                    user={user}
+                    currentInnings={currentInnings}
+                    nextOpenOver={nextOpenOver}
+                    predictions={myPredictions}
+                    leaderboard={leaderboard}
+                    onPredictionCreated={(prediction) =>
+                      setMyPredictions((prev) => upsertPrediction(prev, prediction))
+                    }
+                    onRequireAuth={() => setAuthModalOpen(true)}
+                  />
+                </div>
+                <div className={mobileTab === "chat" ? "block" : "hidden lg:block"}>
+                  <ChatPanel
+                    matchId={selectedMatchId}
+                    token={token}
+                    user={user}
+                    messages={messages}
+                    onMessageSent={(message) =>
+                      setMessages((prev) =>
+                        prev.some((item) => item.id === message.id)
+                          ? prev
+                          : [...prev, message]
+                      )
+                    }
+                    onMessageDeleted={(messageId) =>
+                      setMessages((prev) =>
+                        prev.filter((item) => item.id !== messageId)
+                      )
+                    }
+                    onRequireAuth={() => setAuthModalOpen(true)}
+                  />
+                </div>
               </div>
             </div>
           </div>

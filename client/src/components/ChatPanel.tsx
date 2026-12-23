@@ -78,18 +78,20 @@ export function ChatPanel({
   };
 
   return (
-    <section className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/90 p-5">
+    <section className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/90 p-4 sm:p-5">
       <div className="flex items-center justify-between border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-emerald-400" />
           <h2 className="text-sm font-semibold text-white">Fan chat</h2>
         </div>
-        <span className="text-xs text-slate-400">Moderated · 5 msgs / 10s</span>
+        <span className="text-[11px] text-slate-400 sm:text-xs">
+          Moderated · 5 msgs / 10s
+        </span>
       </div>
 
       <div
         ref={listRef}
-        className="mt-3 h-64 space-y-2 overflow-y-auto pr-1"
+        className="mt-3 h-[48dvh] min-h-[260px] max-h-[420px] space-y-2 overflow-y-auto pr-1 lg:h-72"
       >
         {messages.length === 0 ? (
           <p className="py-12 text-center text-xs text-slate-500">
@@ -99,7 +101,7 @@ export function ChatPanel({
           messages.map((msg) => (
             <div
               key={msg.id}
-              className="group rounded-xl border border-slate-800/80 bg-slate-950/70 px-3 py-2"
+              className="rounded-xl border border-slate-800/80 bg-slate-950/70 px-3 py-2"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -121,7 +123,7 @@ export function ChatPanel({
                     type="button"
                     disabled={deletingId === msg.id}
                     onClick={() => void handleDelete(msg.id)}
-                    className="rounded p-1 text-slate-500 transition hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition active:scale-95 hover:bg-rose-500/15 hover:text-rose-300 disabled:opacity-50"
                     title="Delete message"
                     aria-label="Delete message"
                   >
@@ -155,13 +157,13 @@ export function ChatPanel({
               user ? "Share your take (no links or spam)..." : "Sign in to join fan chat"
             }
             disabled={!user || sending}
-            className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-base text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
           />
           <button
             type={user ? "submit" : "button"}
             onClick={!user ? onRequireAuth : undefined}
             disabled={sending || (Boolean(user) && text.trim().length === 0)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition active:scale-95 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5" />
             {user ? "Send" : "Sign in"}
