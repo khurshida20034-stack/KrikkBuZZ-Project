@@ -312,6 +312,7 @@ function buildMatchSnapshot(
       innings: scoreboard.innings,
     },
     scoreboard: {
+      innings: scoreboard.innings,
       runs: scoreboard.runs,
       wickets: scoreboard.wickets,
       overs: scoreboard.overs,
@@ -415,4 +416,253 @@ export async function answerMatchQuestion(
     model: aiResult.model,
     groundedAt,
   };
+}
+export interface InningsSummaryRecord {
+  id: number;
+  match_id: string;
+  innings: number;
+  runs: number;
+  wickets: number;
+  overs: string;
+  highlights: string[];
+  source: "gemini" | "fallback";
+  model: string | null;
+  created_at: string;
+}
+
+interface RawSummaryRow {
+  id: number;
+  match_id: string;
+  innings: number;
+  runs: number;
+  wickets: number;
+  overs: string;
+  highlights: unknown;
+  source: "gemini" | "fallback";
+  model: string | null;
+  created_at: Date | string;
+}
+
+const DEFAULT_INNINGS_MAX_OVERS = Number(process.env.INNINGS_MAX_OVERS) || 20;
+const inFlightSummaries = new Set<string>();
+
+function mapSummaryRow(row: RawSummaryRow): InningsSummaryRecord {
+  return {
+    id: Number(row.id),
+    match_id: row.match_id,
+    innings: Number(row.innings),
+    runs: Number(row.runs),
+    wickets: Number(row.wickets),
+    overs: String(row.overs),
+    highlights: Array.isArray(row.highlights)
+      ? row.highlights.map((item) => String(item).trim()).filter(Boolean)
+      : [],
+    source: row.source,
+    model: row.model ?? null,
+    created_at: new Date(row.created_at).toISOString(),
+  };
+}
+
+function parseThreeHighlights(rawText: string): string[] | null {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    const parsed = JSON.parse(cleaned) as { highlights?: unknown } | unknown[];
+    const list = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.highlights)
+        ? parsed.highlights
+        : null;
+
+    if (list && list.length >= 3) {
+      const normalized = list
+        .slice(0, 3)
+        .map((item) => String(item).replace(/\s+/g, " ").trim())
+        .filter(Boolean);
+      if (normalized.length === 3) return normalized;
+    }
+  } catch {
+    // Fall back to line-based parsing if Gemini skips JSON braces
+  }
+
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:\d+[.)]|[-*•])\s*/, "").trim())
+    .filter(Boolean);
+
+  return lines.length >= 3 ? lines.slice(0, 3) : null;
+}
+
+function buildFallbackInningsHighlights(
+  snapshot: ReturnType<typeof buildMatchSnapshot>
+): string[] {
+  const { scoreboard, batters, bowlers, recentOvers } = snapshot;
+
+  const first = `Innings ${scoreboard.innings} reached ${scoreboard.runs}/${scoreboard.wickets} in ${scoreboard.overs} overs at a run rate of ${scoreboard.runRate.toFixed(2)}.`;
+
+  const topBatter = batters[0];
+  const second = topBatter
+    ? `${topBatter.name} led the batting with ${topBatter.runs} off ${topBatter.balls} ball${topBatter.balls === 1 ? "" : "s"} (${topBatter.fours} fours, ${topBatter.sixes} sixes).`
+    : "No individual batting standout was recorded in this innings.";
+
+  const topBowler = bowlers[0];
+  const biggestOver = [...recentOvers].sort((a, b) => b.runs - a.runs)[0];
+  const third = topBowler
+    ? `${topBowler.name} topped the bowling figures with ${topBowler.wickets}/${topBowler.runsConceded} in ${topBowler.overs} overs${biggestOver ? `, while over ${biggestOver.over} produced ${biggestOver.runs} runs.` : "."}`
+    : biggestOver
+      ? `Over ${biggestOver.over} was the most productive recent over with ${biggestOver.runs} runs.`
+      : "Bowling figures remain evenly split across the deliveries recorded.";
+
+  return [first, second, third];
+}
+
+export async function getInningsSummaries(
+  matchId: string
+): Promise<InningsSummaryRecord[]> {
+  const result = await pool.query<RawSummaryRow>(
+    `SELECT id, match_id, innings, runs, wickets, overs, highlights, source, model, created_at
+     FROM innings_summaries
+     WHERE match_id = $1
+     ORDER BY innings ASC`,
+    [matchId]
+  );
+
+  return result.rows.map(mapSummaryRow);
+}
+
+export async function generateInningsSummary(
+  match: MatchInfo,
+  balls: BallRecord[],
+  innings: number,
+  options: { force?: boolean } = {}
+): Promise<InningsSummaryRecord> {
+  if (!options.force) {
+    const existing = await pool.query<RawSummaryRow>(
+      `SELECT id, match_id, innings, runs, wickets, overs, highlights, source, model, created_at
+       FROM innings_summaries
+       WHERE match_id = $1 AND innings = $2`,
+      [match.id, innings]
+    );
+    if (existing.rows[0]) {
+      return mapSummaryRow(existing.rows[0]);
+    }
+  }
+
+  const scoreboard = computeScoreboard(balls, innings);
+  const snapshot = buildMatchSnapshot(match, balls, scoreboard);
+
+  const systemInstruction = [
+    "You are Krikbuzz Live's cricket analyst.",
+    "Summarize the innings strictly using ONLY the JSON MATCH_SNAPSHOT below.",
+    "Do not invent toss, venue, weather, partnerships, or missing player details.",
+    'Return ONLY valid JSON matching: {"highlights":["...","...","..."]}.',
+    "Provide exactly 3 concise one-sentence highlights covering: (1) total & scoring rate, (2) batting standout, and (3) bowling standout or momentum.",
+    "No emojis, hashtags, or markdown code fences.",
+    "",
+    "MATCH_SNAPSHOT:",
+    JSON.stringify(snapshot),
+  ].join("\n");
+
+  const aiResult = await callGemini(
+    systemInstruction,
+    `Generate 3 grounded highlights for Innings ${innings}.`,
+    { temperature: 0.3, maxOutputTokens: 280 }
+  );
+
+  const aiHighlights = aiResult ? parseThreeHighlights(aiResult.text) : null;
+  const highlights = aiHighlights ?? buildFallbackInningsHighlights(snapshot);
+  const source: "gemini" | "fallback" = aiHighlights ? "gemini" : "fallback";
+  const model = aiHighlights ? aiResult?.model ?? null : null;
+
+  const upsert = await pool.query<RawSummaryRow>(
+    `INSERT INTO innings_summaries (match_id, innings, runs, wickets, overs, highlights, source, model)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+     ON CONFLICT (match_id, innings)
+     DO UPDATE SET
+       runs = EXCLUDED.runs,
+       wickets = EXCLUDED.wickets,
+       overs = EXCLUDED.overs,
+       highlights = EXCLUDED.highlights,
+       source = EXCLUDED.source,
+       model = EXCLUDED.model,
+       created_at = NOW()
+     RETURNING id, match_id, innings, runs, wickets, overs, highlights, source, model, created_at`,
+    [
+      match.id,
+      innings,
+      scoreboard.runs,
+      scoreboard.wickets,
+      scoreboard.overs,
+      JSON.stringify(highlights),
+      source,
+      model,
+    ]
+  );
+
+  const summary = mapSummaryRow(upsert.rows[0]);
+  broadcastToMatch(match.id, {
+    type: "innings_summary",
+    summary,
+  });
+
+  return summary;
+}
+
+export async function generateInningsSummaryById(
+  matchId: string,
+  innings?: number,
+  options: { force?: boolean } = {}
+): Promise<InningsSummaryRecord | null> {
+  const matchResult = await pool.query<MatchInfo>(
+    `SELECT id, title, team_a, team_b, status, current_innings
+     FROM matches
+     WHERE id = $1`,
+    [matchId]
+  );
+  const match = matchResult.rows[0];
+  if (!match) return null;
+
+  const targetInnings = innings ?? Number(match.current_innings);
+  const ballsResult = await pool.query<BallRecord>(
+    `SELECT id, match_id, seq, innings, over, ball_in_over,
+            batter, bowler, runs, extras, extra_type,
+            is_legal, is_wicket, wicket_type, commentary, created_at
+     FROM balls
+     WHERE match_id = $1 AND innings = $2
+     ORDER BY seq ASC`,
+    [matchId, targetInnings]
+  );
+
+  if (ballsResult.rows.length === 0) return null;
+  return generateInningsSummary(match, ballsResult.rows, targetInnings, options);
+}
+
+export function isInningsComplete(scoreboard: Scoreboard): boolean {
+  return (
+    scoreboard.wickets >= 10 ||
+    scoreboard.legalBalls >= DEFAULT_INNINGS_MAX_OVERS * 6
+  );
+}
+
+// Non-blocking auto-trigger when an innings concludes (deduplicated per match+innings)
+export async function maybeGenerateInningsSummaryAsync(
+  matchId: string,
+  scoreboard: Scoreboard
+): Promise<void> {
+  if (!isInningsComplete(scoreboard)) return;
+
+  const key = `${matchId}:${scoreboard.innings}`;
+  if (inFlightSummaries.has(key)) return;
+  inFlightSummaries.add(key);
+
+  try {
+    await generateInningsSummaryById(matchId, scoreboard.innings);
+  } catch (err) {
+    console.warn("[ai] Innings summary failed:", (err as Error).message);
+  } finally {
+    inFlightSummaries.delete(key);
+  }
 }

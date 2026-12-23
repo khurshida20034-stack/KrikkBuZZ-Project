@@ -58,3 +58,16 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   text TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS innings_summaries (
+  id SERIAL PRIMARY KEY,
+  match_id TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  innings INT NOT NULL CHECK (innings >= 1),
+  runs INT NOT NULL,
+  wickets INT NOT NULL,
+  overs TEXT NOT NULL,
+  highlights JSONB NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('gemini', 'fallback')),
+  model TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (match_id, innings)
+);

@@ -16,6 +16,7 @@ import { AskAiPanel } from "./components/AskAiPanel";
 import { AuthModal } from "./components/AuthModal";
 import { ChatPanel } from "./components/ChatPanel";
 import { CommentaryFeed } from "./components/CommentaryFeed";
+import { InningsSummaryCard } from "./components/InningsSummaryCard";
 import { PredictionsPanel } from "./components/PredictionsPanel";
 import { ScoreboardBanner } from "./components/ScoreboardBanner";
 import { useMatchSocket } from "./hooks/useMatchSocket";
@@ -29,6 +30,7 @@ import type {
   AuthUser,
   BallRecord,
   ChatMessage,
+  InningsSummary,
   LeaderboardEntry,
   MatchSummary,
   Prediction,
@@ -67,6 +69,16 @@ function upsertPrediction(list: Prediction[], incoming: Prediction): Prediction[
   );
 }
 
+function upsertSummary(
+  list: InningsSummary[],
+  incoming: InningsSummary
+): InningsSummary[] {
+  return [
+    ...list.filter((item) => Number(item.innings) !== Number(incoming.innings)),
+    incoming,
+  ].sort((a, b) => Number(a.innings) - Number(b.innings));
+}
+
 export default function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [token, setToken] = useState<string | null>(() => getStoredToken());
@@ -81,6 +93,7 @@ export default function App() {
 
   const [match, setMatch] = useState<MatchSummary | null>(null);
   const [balls, setBalls] = useState<BallRecord[]>([]);
+  const [summaries, setSummaries] = useState<InningsSummary[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [myPredictions, setMyPredictions] = useState<Prediction[]>([]);
@@ -160,8 +173,9 @@ export default function App() {
       api.getBalls(selectedMatchId, 0),
       api.getLeaderboard(selectedMatchId),
       api.getChat(selectedMatchId, 50),
+      api.getSummaries(selectedMatchId),
     ])
-      .then(([matchRes, ballsRes, lbRes, chatRes]) => {
+      .then(([matchRes, ballsRes, lbRes, chatRes, summariesRes]) => {
         if (!active) return;
         const sorted = sortBallsAsc(ballsRes.balls);
         lastSeqRef.current = sorted.reduce(
@@ -172,6 +186,7 @@ export default function App() {
         setBalls(sorted);
         setLeaderboard(lbRes.leaderboard);
         setMessages(chatRes.messages);
+        setSummaries(summariesRes.summaries);
         setLoadError(null);
       })
       .catch((err: unknown) => {
@@ -209,12 +224,14 @@ export default function App() {
   const refreshMatchSnapshot = useCallback(async (targetMatchId: string) => {
     setRefreshing(true);
     try {
-      const [matchRes, ballsRes, lbRes, chatRes] = await Promise.all([
-        api.getMatch(targetMatchId),
-        api.getBalls(targetMatchId, 0),
-        api.getLeaderboard(targetMatchId),
-        api.getChat(targetMatchId, 50),
-      ]);
+      const [matchRes, ballsRes, lbRes, chatRes, summariesRes] =
+        await Promise.all([
+          api.getMatch(targetMatchId),
+          api.getBalls(targetMatchId, 0),
+          api.getLeaderboard(targetMatchId),
+          api.getChat(targetMatchId, 50),
+          api.getSummaries(targetMatchId),
+        ]);
       const sorted = sortBallsAsc(ballsRes.balls);
       lastSeqRef.current = sorted.reduce(
         (max, ball) => Math.max(max, Number(ball.seq)),
@@ -224,6 +241,7 @@ export default function App() {
       setBalls(sorted);
       setLeaderboard(lbRes.leaderboard);
       setMessages(chatRes.messages);
+      setSummaries(summariesRes.summaries);
       setLoadError(null);
     } catch (err) {
       setLoadError(
@@ -295,6 +313,11 @@ export default function App() {
         return;
       }
 
+      if (event.type === "innings_summary") {
+        setSummaries((prev) => upsertSummary(prev, event.summary));
+        return;
+      }
+
       if (event.type === "match_reset") {
         lastSeqRef.current = 0;
         setBalls([]);
@@ -330,6 +353,7 @@ export default function App() {
     setSelectedMatchId(nextId);
     setMatch(null);
     setBalls([]);
+    setSummaries([]);
     setLeaderboard([]);
     setMessages([]);
     setMyPredictions([]);
@@ -589,6 +613,16 @@ export default function App() {
             <div className="mt-3.5 lg:mt-5 lg:grid lg:grid-cols-12 lg:gap-5">
               <div className="space-y-5 lg:col-span-7">
                 <div className={mobileTab === "live" ? "block" : "hidden lg:block"}>
+                  <InningsSummaryCard
+                    matchId={selectedMatchId}
+                    token={token}
+                    user={user}
+                    currentInnings={currentInnings}
+                    summaries={summaries}
+                    onSummaryGenerated={(summary) =>
+                      setSummaries((prev) => upsertSummary(prev, summary))
+                    }
+                  />
                   <CommentaryFeed balls={balls} />
                 </div>
                 <div className={mobileTab === "ai" ? "block" : "hidden lg:block"}>

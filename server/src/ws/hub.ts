@@ -2,6 +2,7 @@ import type http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { pool } from "../db/pool.js";
 import type { BallRecord, Scoreboard } from "../services/cricketEngine.js";
+import type { InningsSummaryRecord } from "../services/ai.js";
 
 export type BroadcastEvent =
   | { type: "ball"; seq: number; ball: BallRecord; scoreboard?: Scoreboard }
@@ -9,6 +10,7 @@ export type BroadcastEvent =
   | { type: "chat"; message: unknown }
   | { type: "chat_deleted"; messageId: number }
   | { type: "leaderboard"; leaderboard: unknown }
+  | { type: "innings_summary"; summary: InningsSummaryRecord }
   | { type: "match_reset"; matchId: string; currentInnings: number };
 
 interface ClientState {

@@ -5,6 +5,7 @@ import {
   ingestBall,
   resetMatchBalls,
 } from "./ballIngestion.js";
+import { generateInningsSummaryById } from "./ai.js";
 
 const DEMO_MATCH_ID = "demo";
 const TICK_INTERVAL_MS = 3_000;
@@ -42,6 +43,7 @@ async function runDemoTick() {
       scoreboard.legalBalls >= MAX_LEGAL_BALLS ||
       scoreboard.wickets >= MAX_WICKETS
     ) {
+      await generateInningsSummaryById(DEMO_MATCH_ID, scoreboard.innings);
       await resetMatchBalls(DEMO_MATCH_ID);
       console.log(`[simulator] Reset '${DEMO_MATCH_ID}' match for next loop.`);
       return;

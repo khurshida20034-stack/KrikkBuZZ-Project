@@ -70,6 +70,19 @@ export interface LeaderboardEntry {
   correct_predictions: number;
 }
 
+export interface InningsSummary {
+  id: number;
+  match_id: string;
+  innings: number;
+  runs: number;
+  wickets: number;
+  overs: string;
+  highlights: string[];
+  source: "gemini" | "fallback";
+  model: string | null;
+  created_at: string;
+}
+
 export interface ChatMessage {
   id: number;
   match_id: string;
@@ -99,4 +112,5 @@ export type WsServerEvent =
   | { type: "chat"; message: ChatMessage }
   | { type: "chat_deleted"; messageId: number }
   | { type: "leaderboard"; leaderboard: LeaderboardEntry[] }
+  | { type: "innings_summary"; summary: InningsSummary }
   | { type: "match_reset"; matchId: string; currentInnings: number };

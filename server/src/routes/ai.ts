@@ -2,7 +2,14 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
 import type { BallRecord } from "../services/cricketEngine.js";
-import { answerMatchQuestion, type MatchInfo } from "../services/ai.js";
+import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import {
+  answerMatchQuestion,
+  generateInningsSummaryById,
+  getInningsSummaries,
+  type MatchInfo,
+} from "../services/ai.js";
+
 
 const router = Router();
 
@@ -92,5 +99,59 @@ router.post("/:id/ask", async (req: Request, res: Response) => {
 
   res.json(result);
 });
+
+const generateSummarySchema = z.object({
+  innings: z.number().int().min(1).max(4).optional(),
+  force: z.boolean().optional(),
+});
+
+// GET /api/matches/:id/summaries (public)
+router.get("/:id/summaries", async (req: Request, res: Response) => {
+  const matchId = String(req.params.id);
+  const matchCheck = await pool.query(`SELECT id FROM matches WHERE id = $1`, [
+    matchId,
+  ]);
+  if (!matchCheck.rows[0]) {
+    res.status(404).json({ error: "Match not found" });
+    return;
+  }
+
+  const summaries = await getInningsSummaries(matchId);
+  res.json({ summaries });
+});
+
+// POST /api/matches/:id/summaries/generate (admin-only)
+router.post(
+  "/:id/summaries/generate",
+  requireAuth,
+  requireAdmin,
+  async (req: Request, res: Response) => {
+    const matchId = String(req.params.id);
+    const parsed = generateSummarySchema.safeParse(req.body ?? {});
+
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Invalid summary payload",
+        details: z.flattenError(parsed.error).fieldErrors,
+      });
+      return;
+    }
+
+    const summary = await generateInningsSummaryById(
+      matchId,
+      parsed.data.innings,
+      { force: parsed.data.force ?? true }
+    );
+
+    if (!summary) {
+      res.status(400).json({
+        error: "Match not found or no deliveries recorded for that innings yet.",
+      });
+      return;
+    }
+
+    res.json({ summary });
+  }
+);
 
 export default router;

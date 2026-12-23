@@ -3,6 +3,7 @@ import type {
   AuthUser,
   BallRecord,
   ChatMessage,
+  InningsSummary,
   LeaderboardEntry,
   MatchSummary,
   Prediction,
@@ -162,5 +163,20 @@ export const api = {
     apiRequest<AskAnswerResult>(
       `/api/matches/${encodeURIComponent(matchId)}/ask`,
       { method: "POST", body: { question } }
+    ),
+
+  getSummaries: (matchId: string) =>
+    apiRequest<{ summaries: InningsSummary[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/summaries`
+    ),
+
+  generateSummary: (
+    matchId: string,
+    token: string,
+    payload: { innings?: number; force?: boolean } = {}
+  ) =>
+    apiRequest<{ summary: InningsSummary }>(
+      `/api/matches/${encodeURIComponent(matchId)}/summaries/generate`,
+      { method: "POST", body: payload, token }
     ),
 };
