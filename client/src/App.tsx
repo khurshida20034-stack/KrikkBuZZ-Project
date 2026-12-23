@@ -4,9 +4,11 @@ import {
   LogIn,
   LogOut,
   MessageSquare,
+  Moon,
   Radio,
   Shield,
   Sparkles,
+  Sun,
   Target,
   Zap,
 } from "lucide-react";
@@ -34,6 +36,17 @@ import type {
 } from "./types";
 
 type MobileTab = "live" | "predict" | "chat" | "ai";
+type Theme = "dark" | "light";
+
+const THEME_STORAGE_KEY = "krikbuzz_theme";
+
+function getInitialTheme(): Theme {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+  } catch {
+    return "dark";
+  }
+}
 
 function sortBallsAsc(list: BallRecord[]): BallRecord[] {
   return [...list].sort((a, b) => Number(a.seq) - Number(b.seq));
@@ -55,6 +68,7 @@ function upsertPrediction(list: Prediction[], incoming: Prediction): Prediction[
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -80,6 +94,16 @@ export default function App() {
 
   const lastSeqRef = useRef(0);
   const mobileTabRef = useRef<MobileTab>(mobileTab);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Keep the selected theme for this session when storage is unavailable.
+    }
+  }, [theme]);
 
   useEffect(() => {
     mobileTabRef.current = mobileTab;
@@ -385,6 +409,25 @@ export default function App() {
                 ))}
               </select>
             )}
+
+            <button
+              type="button"
+              onClick={() =>
+                setTheme((current) => (current === "dark" ? "light" : "dark"))
+              }
+              aria-label={`Switch to ${theme === "dark" ? "day" : "dark"} mode`}
+              title={`Switch to ${theme === "dark" ? "day" : "dark"} mode`}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:px-3"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {theme === "dark" ? "Day mode" : "Dark mode"}
+              </span>
+            </button>
 
             {user?.role === "admin" && (
               <button

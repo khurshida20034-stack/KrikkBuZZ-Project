@@ -103,18 +103,7 @@ export function AskAiPanel({ matchId }: AskAiPanelProps) {
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-100">
             {result.answer}
           </p>
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
-            <span
-              className={`rounded-full px-2 py-0.5 font-medium ${
-                result.source === "gemini"
-                  ? "bg-sky-500/15 text-sky-300"
-                  : "bg-slate-800 text-slate-300"
-              }`}
-            >
-              {result.source === "gemini"
-                ? `Gemini${result.model ? ` (${result.model})` : ""}`
-                : "Local fallback"}
-            </span>
+          <div className="mt-2.5 flex justify-end border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
             <span className="tabular-nums">
               Grounded at {result.groundedAt.runs}/{result.groundedAt.wickets} (
               {result.groundedAt.overs} ov, #{result.groundedAt.lastSeq})
