@@ -1,5 +1,7 @@
 import type http from "node:http";
+import { randomUUID } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
+import { createClient } from "redis";
 import { pool } from "../db/pool.js";
 import type { BallRecord, Scoreboard } from "../services/cricketEngine.js";
 import type { InningsSummaryRecord } from "../services/ai.js";
@@ -13,6 +15,12 @@ export type BroadcastEvent =
   | { type: "innings_summary"; summary: InningsSummaryRecord }
   | { type: "match_reset"; matchId: string; currentInnings: number };
 
+interface RedisEnvelope {
+  sourceId: string;
+  matchId: string;
+  event: BroadcastEvent;
+}
+
 interface ClientState {
   ws: WebSocket;
   matchId: string;
@@ -22,8 +30,25 @@ interface ClientState {
   pendingQueue: BroadcastEvent[];
 }
 
+const INSTANCE_ID = process.env.INSTANCE_ID?.trim() || randomUUID();
+const REDIS_CHANNEL =
+  process.env.REDIS_CHANNEL?.trim() || "krikbuzz:match-events";
+
 // One room (Set of connected clients) per matchId
 const rooms = new Map<string, Set<ClientState>>();
+
+interface RedisSubClient {
+  readonly isReady: boolean;
+  readonly isOpen: boolean;
+  quit(): Promise<unknown>;
+}
+
+interface RedisPubClient extends RedisSubClient {
+  publish(channel: string, message: string): Promise<unknown>;
+}
+
+let pubClient: RedisPubClient | null = null;
+let subClient: RedisSubClient | null = null;
 
 function sendJson(ws: WebSocket, payload: unknown) {
   if (ws.readyState === WebSocket.OPEN) {
@@ -51,8 +76,8 @@ function removeClient(client: ClientState) {
   }
 }
 
-// Fan out an event to every connected client watching this match
-export function broadcastToMatch(matchId: string, event: BroadcastEvent) {
+// Deliver an event strictly to sockets connected to THIS instance
+function broadcastLocal(matchId: string, event: BroadcastEvent) {
   const room = rooms.get(matchId);
   if (!room) return;
 
@@ -65,6 +90,10 @@ export function broadcastToMatch(matchId: string, event: BroadcastEvent) {
       continue;
     }
 
+    if (event.type === "match_reset") {
+      client.lastSentSeq = 0;
+    }
+
     if (event.type === "ball") {
       if (event.seq <= client.lastSentSeq) continue;
       client.lastSentSeq = event.seq;
@@ -72,6 +101,121 @@ export function broadcastToMatch(matchId: string, event: BroadcastEvent) {
 
     sendJson(client.ws, event);
   }
+}
+
+function publishToRedis(matchId: string, event: BroadcastEvent) {
+  if (!pubClient?.isReady) return;
+
+  const envelope: RedisEnvelope = {
+    sourceId: INSTANCE_ID,
+    matchId,
+    event,
+  };
+
+  void pubClient
+    .publish(REDIS_CHANNEL, JSON.stringify(envelope))
+    .catch((err: unknown) => {
+      console.warn("[redis] Publish failed:", (err as Error).message);
+    });
+}
+
+function handleRedisMessage(rawMessage: string) {
+  try {
+    const parsed = JSON.parse(rawMessage) as Partial<RedisEnvelope>;
+    if (
+      typeof parsed.sourceId !== "string" ||
+      typeof parsed.matchId !== "string" ||
+      !parsed.event ||
+      typeof parsed.event.type !== "string"
+    ) {
+      return;
+    }
+
+    // Skip our own echo since local clients already received the event
+    if (parsed.sourceId === INSTANCE_ID) return;
+
+    broadcastLocal(parsed.matchId, parsed.event);
+  } catch (err) {
+    console.warn("[redis] Ignored malformed pub/sub message:", err);
+  }
+}
+
+export async function initRedisPubSub(): Promise<void> {
+  if (pubClient || subClient) return;
+
+  const redisUrl = process.env.REDIS_URL?.trim();
+  if (!redisUrl) {
+    console.log(
+      "[redis] REDIS_URL not set; running WebSocket hub in single-instance mode"
+    );
+    return;
+  }
+
+  const pub = createClient({ url: redisUrl });
+  const sub = pub.duplicate();
+
+  // Attach error listeners before connecting so transient drops don't crash Node
+  pub.on("error", (err: Error) => {
+    console.warn("[redis] Publisher error:", err.message);
+  });
+  sub.on("error", (err: Error) => {
+    console.warn("[redis] Subscriber error:", err.message);
+  });
+
+  try {
+    await Promise.all([pub.connect(), sub.connect()]);
+    await sub.subscribe(REDIS_CHANNEL, (message: string) => {
+      handleRedisMessage(message);
+    });
+
+    pubClient = pub;
+    subClient = sub;
+    console.log(
+      `[redis] Pub/sub connected on channel "${REDIS_CHANNEL}" (instance=${INSTANCE_ID})`
+    );
+  } catch (err) {
+    console.warn(
+      "[redis] Connection failed; continuing in single-instance mode:",
+      (err as Error).message
+    );
+    await Promise.allSettled([
+      sub.isOpen ? sub.disconnect() : Promise.resolve(),
+      pub.isOpen ? pub.disconnect() : Promise.resolve(),
+    ]);
+    pubClient = null;
+    subClient = null;
+  }
+}
+
+export async function closeRedisPubSub(): Promise<void> {
+  const clients = [subClient, pubClient].filter(
+    (client): client is RedisSubClient => client !== null
+  );
+  subClient = null;
+  pubClient = null;
+
+  await Promise.allSettled(
+    clients.map(async (client) => {
+      if (client.isOpen) {
+        await client.quit();
+      }
+    })
+  );
+}
+
+export function getInstanceId(): string {
+  return INSTANCE_ID;
+}
+
+export function getRedisStatus(): "connected" | "disabled" | "disconnected" {
+  if (!process.env.REDIS_URL?.trim()) return "disabled";
+  return pubClient?.isReady && subClient?.isReady ? "connected" : "disconnected";
+}
+
+// Fan out locally right away and publish to peer instances via Redis
+export function broadcastToMatch(matchId: string, event: BroadcastEvent) {
+  broadcastLocal(matchId, event);
+  publishToRedis(matchId, event);
 }
 
 export function getConnectedCount(matchId: string): number {
@@ -103,6 +247,9 @@ async function replayMissedBalls(client: ClientState, since: number) {
 
     // 2. Flush live events that arrived while Postgres was running
     for (const queued of client.pendingQueue) {
+      if (queued.type === "match_reset") {
+        client.lastSentSeq = 0;
+      }
       if (queued.type === "ball") {
         if (queued.seq <= client.lastSentSeq) continue;
         client.lastSentSeq = queued.seq;
