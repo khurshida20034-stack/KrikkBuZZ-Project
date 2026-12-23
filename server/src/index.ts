@@ -24,7 +24,16 @@ const PORT = Number(process.env.PORT ?? 4000);
 const RUN_SIMULATOR =
   (process.env.RUN_SIMULATOR ?? "true").toLowerCase() !== "false";
 
-app.use(cors());
+const allowedOrigins = (process.env.CLIENT_ORIGIN ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+  })
+);
 app.use(express.json());
 
 app.get("/api/health", (_req: Request, res: Response) => {
